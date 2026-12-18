@@ -18,13 +18,14 @@
 
   // ---------------------------------------------------------------- settings
   const defaults = {
-    mode: location.protocol.indexOf('http') === 0 ? 'bridge' : 'demo', server: '', key: '', tdKey: '', symbol: 'EURUSD', chartTf: 'M5', tvTf: 'M5',
+    mode: isApp ? 'direct' : (location.protocol.indexOf('http') === 0 ? 'bridge' : 'demo'), server: '', key: '', tdKey: '', symbol: 'EURUSD', chartTf: 'M5', tvTf: 'M5',
     alerts: { sound: true, vibrate: true, notify: false, telegram: false, awake: false, tfs: { M5: true, M1: true }, watch: ['EURUSD'] }
   };
   const saved = JSON.parse(localStorage.getItem('kss.settings') || '{}');
   let S = Object.assign({}, defaults, saved);
   S.alerts = Object.assign({}, defaults.alerts, saved.alerts || {});
   S.alerts.tfs = Object.assign({}, defaults.alerts.tfs, (saved.alerts || {}).tfs || {});
+  if (isApp && S.mode === 'bridge' && !(S.server || '').trim()) S.mode = 'direct';   // the phone app works on its own unless a PC address is entered
   const save = () => localStorage.setItem('kss.settings', JSON.stringify(S));
   let history = JSON.parse(localStorage.getItem('kss.history') || '[]');
   let fired = JSON.parse(localStorage.getItem('kss.fired') || '{}');
@@ -72,7 +73,7 @@
     return b;
   }
   const authHeaders = () => (S.key ? { 'X-KSS-Key': S.key } : {});
-  const needServer = () => isApp && !(S.server || '').trim();          // the installed Android app has no PC server of its own
+  const needServer = () => isApp && S.mode === 'bridge' && !(S.server || '').trim();          // the installed Android app has no PC server of its own
   const syncOn = () => S.mode === 'bridge' && !needServer();
   const post = (path, obj) => fetch(baseUrl() + path, { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, authHeaders()), body: JSON.stringify(obj) }).then(r => r.json());
 
@@ -92,6 +93,35 @@
     const c = j.values.map(v => ({ t: Date.parse(v.datetime.replace(' ', 'T') + 'Z') / 1000, o: +v.open, h: +v.high, l: +v.low, c: +v.close })).sort((a, b) => a.t - b.t);
     return { source: 'TWELVEDATA', candles: c };
   }
+
+  // Phone-only feed: free Yahoo Finance candles, read directly by the app (no PC, no key). Prices are close to broker prices but not identical to MT5/Exness.
+  const YH_SYM = { XAUUSD: ['XAUUSD=X', 'GC=F'], BTCUSD: ['BTC-USD'] };
+  const YH = { M1: ['1m', '5d'], M5: ['5m', '15d'], M15: ['15m', '30d'], M30: ['30m', '55d'], H1: ['60m', '120d'], H4: ['60m', '300d'], D1: ['1d', '2y'], W1: ['1wk', '10y'] };
+  async function feedDirect(sym, tf) {
+    const names = YH_SYM[sym] || [sym + '=X'], cfg = YH[tf]; let lastErr = 'no data';
+    for (const name of names) {
+      for (const host of ['query1', 'query2']) {
+        try {
+          const url = 'https://' + host + '.finance.yahoo.com/v8/finance/chart/' + encodeURIComponent(name) + '?interval=' + cfg[0] + '&range=' + cfg[1] + '&includePrePost=false';
+          const r = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36', Accept: 'application/json' }, cache: 'no-store' });
+          const j = await r.json();
+          const res = j && j.chart && j.chart.result && j.chart.result[0];
+          if (!res || !res.timestamp || !res.indicators || !res.indicators.quote[0]) { lastErr = (j && j.chart && j.chart.error && j.chart.error.description) || 'no data'; continue; }
+          const q = res.indicators.quote[0]; let c = [];
+          res.timestamp.forEach((t, i) => { if (q.close[i] != null && q.open[i] != null && q.high[i] != null && q.low[i] != null) c.push({ t: t, o: q.open[i], h: q.high[i], l: q.low[i], c: q.close[i] }); });
+          if (tf === 'H4') {
+            const g = [];
+            c.forEach(x => { const t0 = x.t - (x.t % 14400), l = g[g.length - 1]; if (l && l.t === t0) { if (x.h > l.h) l.h = x.h; if (x.l < l.l) l.l = x.l; l.c = x.c; } else g.push({ t: t0, o: x.o, h: x.h, l: x.l, c: x.c }); });
+            c = g;
+          }
+          if (c.length < 30) { lastErr = 'not enough candles'; continue; }
+          return { source: 'YAHOO', candles: c.slice(-600) };
+        } catch (e) { lastErr = e.message || String(e); }
+      }
+    }
+    throw new Error('Could not load prices (' + lastErr + '). Check the phone internet connection.');
+  }
+  const feedFor = m => (m === 'twelve' ? feedTwelve : m === 'demo' ? feedDemo : m === 'direct' ? feedDirect : feedBridge);
   function rnd(seed) { let a = seed >>> 0; return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
   const BASE = { EURUSD: 1.08, GBPUSD: 1.27, USDJPY: 150, AUDUSD: 0.65, USDCAD: 1.36, USDCHF: 0.89, NZDUSD: 0.6, EURJPY: 162, GBPJPY: 190, XAUUSD: 2000, BTCUSD: 60000 };
   const VOL = { M1: 0.00012, M5: 0.00025, M15: 0.0004, M30: 0.0006, H1: 0.0009, H4: 0.0018, D1: 0.0045, W1: 0.01 };
@@ -109,7 +139,7 @@
   }
 
   async function fetchTf(sym, tf) {
-    const f = S.mode === 'twelve' ? feedTwelve : S.mode === 'demo' ? feedDemo : feedBridge;
+    const f = feedFor(S.mode);
     const res = await f(sym, tf);
     const e = store[sym] = store[sym] || {};
     const closed = res.candles.slice(0, -1);   // the last candle is still forming: analysis uses closed candles only
@@ -368,7 +398,7 @@
     } else {
       const e = get('M1') || get('M5');
       if (e) h += '<span class="px">' + e.candles[e.candles.length - 1].c.toFixed(dec(e.candles[e.candles.length - 1].c)) + '</span>';
-      h += '<span class="chip warn">' + (S.mode === 'twelve' ? 'delayed ~1 min' : 'no live ticks') + '</span>';
+      h += '<span class="chip warn">' + (S.mode === 'twelve' ? 'delayed ~1 min' : S.mode === 'direct' ? 'auto-updating' : 'no live ticks') + '</span>';
     }
     h += '<span class="chip ' + (open ? 'ok' : 'bad') + '">' + (open ? 'MARKET OPEN' : 'MARKET CLOSED') + '</span>';
     if (health && (/UPDATE/.test(health.verdict) || health.verdict === 'NOT CONNECTED')) h += '<span class="chip ' + (/UPDATE/.test(health.verdict) ? 'warn' : 'bad') + '">MT5: ' + esc(health.verdict) + '</span>';
@@ -532,14 +562,14 @@
     const el = $('#tab-settings'), m = S.mode, st0 = el.scrollTop;
     const hook = (baseUrl() || location.origin) + '/api/tv-webhook?key=YOUR_ACCESS_KEY';
     el.innerHTML = '<div class="card"><h3>Data source</h3><div class="radio">' +
-      [['bridge', 'MT5 / Exness (PC server)'], ['twelve', 'Twelve Data (phone only)'], ['demo', 'Demo (simulated)']].map(a => '<label><input type="radio" name="mode" value="' + a[0] + '"' + (m === a[0] ? ' checked' : '') + '>' + a[1] + '</label>').join('') + '</div>' +
+      [['direct', 'Phone only (free, no PC needed)'], ['bridge', 'MT5 / Exness (PC server)'], ['twelve', 'Twelve Data (phone only)'], ['demo', 'Demo (simulated)']].map(a => '<label><input type="radio" name="mode" value="' + a[0] + '"' + (m === a[0] ? ' checked' : '') + '>' + a[1] + '</label>').join('') + '</div>' +
       '<div class="field" id="f-server"><label>PC server address (leave blank if this page came from the PC server)</label><input type="text" id="server" placeholder="http://192.168.1.20:8000" value="' + esc(S.server) + '"></div>' +
       '<div class="field" id="f-key"><label>Access key (only if you set one in config.json)</label><input type="password" id="key" value="' + esc(S.key) + '"></div>' +
       '<div class="field" id="f-td"><label>Twelve Data API key (free key from twelvedata.com)</label><input type="password" id="tdkey" value="' + esc(S.tdKey) + '"></div>' +
       '<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="apply">Save and reload data</button><button class="btn alt" id="test">Test connection</button></div><p class="muted" id="testout"></p></div>' +
       '<div class="card"><h3>Sync and phone setup</h3><p class="muted" style="margin-top:0">' +
-        (isApp ? 'This is the installed Android app. Type your PC address in the box above (the address the PC window prints), then press Save and reload data. ' : '') +
-        (syncOn() ? (syncOk ? '<span class="chip ok">SYNCED</span> Your devices share the alert history, watch list and alerts. ' : '<span class="chip warn">NOT SYNCED</span> Cannot reach the PC server. ') : 'Sync works when the data source is MT5 / Exness (PC server). ') + '</p>' +
+        (isApp ? 'This installed Android app works on its own with the Phone only source. Choose MT5 / Exness only if you also run the PC server. ' : '') +
+        (syncOn() ? (syncOk ? '<span class="chip ok">SYNCED</span> Your devices share the alert history, watch list and alerts. ' : '<span class="chip warn">NOT SYNCED</span> Cannot reach the PC server. ') : 'Sync is only used with the PC server. ') + '</p>' +
         (serverInfo && serverInfo.lan_url ? '<p class="muted">Address of your PC on this Wi-Fi (type it into your phone app or browser):</p><pre class="code">' + esc(serverInfo.lan_url) + '</pre>' : '') +
         '<p class="muted">Away from home, or for notifications without the Chrome setting: install the free Tailscale app on the PC and the phone, then run <b>tailscale serve --bg 8000</b> on the PC. Use the https address it prints.</p></div>' +
       mt5Card() +
@@ -555,7 +585,7 @@
     $('#apply').onclick = async () => { apply(); sourceSeen = ''; lastError = ''; health = null; Object.keys(store).forEach(k => delete store[k]); Object.keys(ticks).forEach(k => delete ticks[k]); await pullSync(); startStream(); loadHealth(); refresh(true); renderSettings(); };
     $('#test').onclick = async () => {
       apply(); const out = $('#testout'); out.textContent = 'Testing...';
-      try { const r = S.mode === 'twelve' ? await feedTwelve(S.symbol, 'M5') : S.mode === 'demo' ? await feedDemo(S.symbol, 'M5') : await feedBridge(S.symbol, 'M5');
+      try { const r = await feedFor(S.mode)(S.symbol, 'M5');
         out.textContent = 'OK: ' + r.candles.length + ' candles from ' + r.source + '. Last candle ' + eat(r.candles[r.candles.length - 1].t, true) + ' EAT.'; }
       catch (e) { out.textContent = 'Failed: ' + (e.message || e) + (S.mode === 'bridge' ? ' (Is the PC server running and on the same Wi-Fi?)' : ''); }
     };
