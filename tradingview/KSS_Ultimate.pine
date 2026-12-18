@@ -1,0 +1,83 @@
+//@version=5
+// KSS Ultimate Strategy - bias + entry trigger for TradingView.
+// Add to a 1-minute or 5-minute chart. Overall bias comes from 15M, 30M, 1H, 4H, 1D and 1W.
+// Entry trigger: a fractal forms at the 50 EMA in the direction of the overall bias. SL on the 100 EMA, TP at 3R.
+// This covers the bias, fractal and SL/TP rules. The key-level breakout and retest checks run in the KSS app.
+// NOTE: written for TradingView Pine v5 but not compiled here. If TradingView shows an error, send the message to the developer.
+indicator("KSS Ultimate - Bias + Entry Trigger", overlay = true, max_lines_count = 100)
+
+showLevels = input.bool(true, "Draw SL / TP / BE lines")
+atrLen = 14
+atrV = ta.atr(atrLen)
+
+ema20 = ta.ema(close, 20)
+ema50 = ta.ema(close, 50)
+ema100 = ta.ema(close, 100)
+plot(ema20, "EMA 20", color = color.gray, linewidth = 1)
+plot(ema50, "EMA 50", color = color.blue, linewidth = 2)
+plot(ema100, "EMA 100", color = color.orange, linewidth = 2)
+
+// Trend bias of one chart: +1 bullish, -1 bearish, 0 neutral (same rule as the app)
+f_bias() =>
+    e20 = ta.ema(close, 20)
+    e50 = ta.ema(close, 50)
+    e100 = ta.ema(close, 100)
+    slope = e50 - e50[10]
+    bull = e20 > e50 and e50 > e100 and close > e50 and slope > 0
+    bear = e20 < e50 and e50 < e100 and close < e50 and slope < 0
+    bull ? 1 : bear ? -1 : 0
+
+b15 = request.security(syminfo.tickerid, "15", f_bias())
+b30 = request.security(syminfo.tickerid, "30", f_bias())
+b1h = request.security(syminfo.tickerid, "60", f_bias())
+b4h = request.security(syminfo.tickerid, "240", f_bias())
+b1d = request.security(syminfo.tickerid, "D", f_bias())
+b1w = request.security(syminfo.tickerid, "W", f_bias())
+
+score = (b15 * 1 + b30 * 1 + b1h * 2 + b4h * 2 + b1d * 3 + b1w * 3) / 12.0
+overall = score >= 0.35 ? 1 : score <= -0.35 ? -1 : 0
+
+// Fractals (5 candles, confirmed 2 candles later) sitting at the 50 EMA
+pl = ta.pivotlow(low, 2, 2)
+ph = ta.pivothigh(high, 2, 2)
+buyTrigger = overall == 1 and not na(pl) and math.abs(pl - ema50[2]) <= 0.6 * atrV and close[2] >= ema50[2] - 0.3 * atrV and close > ema100
+sellTrigger = overall == -1 and not na(ph) and math.abs(ph - ema50[2]) <= 0.6 * atrV and close[2] <= ema50[2] + 0.3 * atrV and close < ema100
+
+plotshape(buyTrigger, "KSS BUY", shape.labelup, location.belowbar, color = color.green, textcolor = color.white, text = "BUY", size = size.small)
+plotshape(sellTrigger, "KSS SELL", shape.labeldown, location.abovebar, color = color.red, textcolor = color.white, text = "SELL", size = size.small)
+
+// Trade levels: SL on the 100 EMA, TP at 3R, break-even trigger at +1R
+if showLevels and (buyTrigger or sellTrigger)
+    entry = close
+    sl = buyTrigger ? ema100 - 0.1 * atrV : ema100 + 0.1 * atrV
+    risk = math.abs(entry - sl)
+    tp = buyTrigger ? entry + 3 * risk : entry - 3 * risk
+    be = buyTrigger ? entry + risk : entry - risk
+    line.new(bar_index, sl, bar_index + 30, sl, color = color.red, style = line.style_dashed)
+    line.new(bar_index, tp, bar_index + 30, tp, color = color.green, style = line.style_dashed)
+    line.new(bar_index, be, bar_index + 30, be, color = color.gray, style = line.style_dotted)
+
+// Bias table
+var table t = table.new(position.top_right, 2, 8, border_width = 1)
+f_name(v) => v > 0 ? "BULLISH" : v < 0 ? "BEARISH" : "NEUTRAL"
+f_col(v) => v > 0 ? color.new(color.green, 30) : v < 0 ? color.new(color.red, 30) : color.new(color.gray, 40)
+if barstate.islast
+    table.cell(t, 0, 0, "KSS bias", text_color = color.white, bgcolor = color.new(color.black, 20))
+    table.cell(t, 1, 0, f_name(overall), text_color = color.white, bgcolor = f_col(overall))
+    table.cell(t, 0, 1, "15M", text_color = color.white)
+    table.cell(t, 1, 1, f_name(b15), text_color = color.white, bgcolor = f_col(b15))
+    table.cell(t, 0, 2, "30M", text_color = color.white)
+    table.cell(t, 1, 2, f_name(b30), text_color = color.white, bgcolor = f_col(b30))
+    table.cell(t, 0, 3, "1H", text_color = color.white)
+    table.cell(t, 1, 3, f_name(b1h), text_color = color.white, bgcolor = f_col(b1h))
+    table.cell(t, 0, 4, "4H", text_color = color.white)
+    table.cell(t, 1, 4, f_name(b4h), text_color = color.white, bgcolor = f_col(b4h))
+    table.cell(t, 0, 5, "1D", text_color = color.white)
+    table.cell(t, 1, 5, f_name(b1d), text_color = color.white, bgcolor = f_col(b1d))
+    table.cell(t, 0, 6, "1W", text_color = color.white)
+    table.cell(t, 1, 6, f_name(b1w), text_color = color.white, bgcolor = f_col(b1w))
+
+// Alerts: create an alert on this indicator and choose one of these conditions.
+// To send it to the KSS app, tick "Webhook URL" and paste your /api/tv-webhook address.
+alertcondition(buyTrigger, "KSS BUY trigger", '{"symbol":"{{ticker}}","tf":"{{interval}}","event":"ORDER CONFIRMED","side":"BUY","price":{{close}}}')
+alertcondition(sellTrigger, "KSS SELL trigger", '{"symbol":"{{ticker}}","tf":"{{interval}}","event":"ORDER CONFIRMED","side":"SELL","price":{{close}}}')

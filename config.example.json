@@ -1,0 +1,11 @@
+{
+  "host": "0.0.0.0",
+  "port": 8000,
+  "data_source": "auto",
+  "access_key": "",
+  "symbol_suffix": "",
+  "server_utc_offset_hours": 0,
+  "mt5_max_build_age_days": 180,
+  "mt5": { "path": "", "login": 0, "password": "", "server": "" },
+  "telegram": { "bot_token": "", "chat_id": "" }
+}

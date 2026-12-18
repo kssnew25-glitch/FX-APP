@@ -1,0 +1,16 @@
+{
+  "name": "kss-ultimate-android",
+  "version": "1.2.0",
+  "private": true,
+  "description": "KSS Ultimate Strategy - Android app (Capacitor wrapper around ../web)",
+  "scripts": {
+    "copy-web": "node scripts/copy-web.js",
+    "sync": "node scripts/copy-web.js && npx cap sync android"
+  },
+  "dependencies": {
+    "@capacitor/android": "^8.7.1",
+    "@capacitor/cli": "^8.7.1",
+    "@capacitor/core": "^8.7.1",
+    "@capacitor/local-notifications": "^8.3.1"
+  }
+}

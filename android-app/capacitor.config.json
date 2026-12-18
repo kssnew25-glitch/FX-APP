@@ -1,0 +1,8 @@
+{
+  "appId": "com.kss.ultimate",
+  "appName": "KSS Ultimate",
+  "webDir": "www",
+  "backgroundColor": "#0d1117",
+  "server": { "androidScheme": "http", "cleartext": true },
+  "android": { "allowMixedContent": true }
+}
