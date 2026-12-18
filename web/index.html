@@ -56,6 +56,13 @@
   <button data-tab="alerts"><span>&#9993;</span>Alerts<i id="nbadge" hidden></i></button>
   <button data-tab="settings"><span>&#9881;</span>Settings</button>
 </nav>
+  <script>
+function kssShow(t){var d=document.createElement('div');d.style.cssText='position:fixed;z-index:99999;left:0;right:0;top:0;background:#900;color:#fff;padding:12px;font:14px monospace;white-space:pre-wrap;pointer-events:none';d.textContent=t;document.body.appendChild(d);}
+window.onerror=function(m,s,l){kssShow('JS ERROR: '+m+' @ '+String(s||'').split('/').slice(-2).join('/')+':'+l);};
+window.addEventListener('load',function(){setTimeout(function(){
+ kssShow('CHECK: engine='+!!window.KSS+' chart='+!!window.KSSChart+' app='+!!window.KSSApp+' capacitor='+!!window.Capacitor);
+},800);});
+  </script>
 <script src="js/engine.js"></script>
 <script src="js/chart.js"></script>
 <script src="js/app.js"></script>
