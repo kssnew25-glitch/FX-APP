@@ -13,7 +13,7 @@
   const PH_LABEL = { CONTINUATION: 'Continuation', PULLBACK: 'Pullback', RANGING: 'Ranging', 'NO DATA': 'No data' };
 
   const isApp = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
-  const LN = isApp ? window.Capacitor.registerPlugin('LocalNotifications') : null;
+  const LN = isApp ? (function () { try { const C = window.Capacitor; if (C.registerPlugin) return C.registerPlugin('LocalNotifications'); if (C.Plugins && C.Plugins.LocalNotifications) return C.Plugins.LocalNotifications; } catch (e) { /* ignore */ } return null; })() : null;
   const deviceId = localStorage.getItem('kss.device') || (function () { const d = Math.random().toString(36).slice(2, 10); localStorage.setItem('kss.device', d); return d; })();
 
   // ---------------------------------------------------------------- settings
