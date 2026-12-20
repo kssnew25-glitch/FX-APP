@@ -74,7 +74,9 @@
   }
   const authHeaders = () => (S.key ? { 'X-KSS-Key': S.key } : {});
   const needServer = () => isApp && S.mode === 'bridge' && !(S.server || '').trim();          // the installed Android app has no PC server of its own
-  const syncOn = () => S.mode === 'bridge' && !needServer();
+  const hasServer = () => !!(S.server || '').trim() || !isApp;
+  const syncOn = () => S.mode !== 'demo' && hasServer();   // sync with the Windows app is optional and separate from where the prices come from
+  const pcData = () => S.mode === 'bridge' && !needServer();  // only this mode takes prices from the PC
   const post = (path, obj) => fetch(baseUrl() + path, { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, authHeaders()), body: JSON.stringify(obj) }).then(r => r.json());
 
   async function feedBridge(sym, tf) {
@@ -194,8 +196,7 @@
       es = new EventSource(url);
       es.onmessage = function (m) {
         let d; try { d = JSON.parse(m.data); } catch (x) { return; }
-        streamOn = Object.keys(d.ticks || {}).length > 0;
-        Object.keys(d.ticks || {}).forEach(s => applyTick(s, d.ticks[s]));
+        if (pcData()) { streamOn = Object.keys(d.ticks || {}).length > 0; Object.keys(d.ticks || {}).forEach(s => applyTick(s, d.ticks[s])); }
         (d.events || []).forEach(ev => {
           lastEvent = Math.max(lastEvent, ev.id); if (seen.has(ev.id)) return; seen.add(ev.id);
           if (ev.type === 'alert') present(Object.assign({ key: '' }, ev.data));
@@ -276,7 +277,7 @@
     ev.t = ev.t || nowSec();
     if (syncOn() && syncOk) {
       post('/api/sync/alert', { key: ev.key || '', kind: ev.kind, title: ev.title, body: ev.body, sym: ev.sym || '', tf: ev.tf || '', t: ev.t, device: deviceId })
-        .then(r => { if (r.new && !streamOn) { seen.add(r.id); present(ev); } })
+        .then(r => { if (r.new && !(es && es.readyState === 1)) { seen.add(r.id); present(ev); } })
         .catch(() => present(ev));
       return;
     }
@@ -373,9 +374,20 @@
     } catch (e) { health = null; }
     renderTicker(); if (document.querySelector('#tab-settings.active')) renderSettings();
   }
+  function mt5PhoneCard() {
+    return '<div class="card"><h3>MetaTrader 5 on this phone</h3><p class="muted" style="margin-top:0">The MT5 phone app keeps its charts to itself: Android does not let another app read them, and MetaQuotes offers no phone API. So KSS draws its own chart from free live prices, close to what Exness shows, and you place the trade in MT5. Tap the button to jump straight to MT5.</p><button class="btn" id="openmt5">Open MetaTrader 5</button> <button class="btn alt" id="openex">Open Exness Trade</button><p class="muted" id="openout"></p></div>';
+  }
+  function plugin(name) { try { const C = window.Capacitor; return (C && C.Plugins && C.Plugins[name]) || (C && typeof C.registerPlugin === 'function' && C.registerPlugin(name)) || null; } catch (e) { return null; } }
+  async function openApp(pkg, name) {
+    const out = $('#openout'), AL = plugin('AppLauncher');
+    try {
+      if (AL) { const r = await AL.canOpenUrl({ url: pkg }); if (r && r.value) { await AL.openUrl({ url: pkg }); return; } }
+      out.textContent = name + ' was not found on this phone. Install it from the Play Store.';
+    } catch (e) { out.textContent = 'Could not open ' + name + '. Open it yourself from the home screen.'; }
+  }
   function mt5Card() {
-    if (S.mode !== 'bridge') return '<div class="card"><h3>MetaTrader 5 status</h3><p class="muted">Available when the app uses the PC server (MT5 / Exness).</p></div>';
-    if (!health) return '<div class="card"><h3>MetaTrader 5 status</h3><p class="muted">Checking...</p><button class="btn alt" id="mt5check">Check now</button></div>';
+    if (!syncOn()) return mt5PhoneCard();
+    if (!health) return mt5PhoneCard() + '<div class="card"><h3>MetaTrader 5 status</h3><p class="muted">Checking...</p><button class="btn alt" id="mt5check">Check now</button></div>';
     const h = health, c = h.verdict === 'OK' ? 'ok' : /UPDATE/.test(h.verdict) ? 'warn' : 'bad';
     let rows = '<tr><td>Status</td><td><span class="chip ' + c + '">' + esc(h.verdict) + '</span></td></tr>';
     if (h.build) rows += '<tr><td>Terminal build</td><td class="num">' + h.build + ' (' + esc(h.build_date) + ', ' + h.build_age_days + ' days old)</td></tr>';
@@ -529,7 +541,7 @@
     const el = $('#tab-alerts'), a = S.alerts, st0 = el.scrollTop;
     const sw = (id, label, sub, on) => '<div class="sw"><div>' + label + '<div class="muted">' + sub + '</div></div><input type="checkbox" id="' + id + '"' + (on ? ' checked' : '') + '></div>';
     const perm = isApp ? 'Android notifications' : ('Notification' in window ? Notification.permission : 'unsupported');
-    const syncLine = syncOn() ? (syncOk ? 'Synced with your PC: the watch list, timeframes, Telegram switch and alert history are shared by all your devices, and every device gets each alert once. Sound, vibration and notification switches stay on each device.' : 'Sync is offline: this device cannot reach the PC server.') : needServer() ? 'Enter your PC address in Settings to sync with your PC.' : 'Sync needs the PC server (data source MT5 / Exness).';
+    const syncLine = syncOn() ? (syncOk ? 'Synced with your PC: the watch list, timeframes, Telegram switch and alert history are shared by all your devices, and every device gets each alert once. Sound, vibration and notification switches stay on each device.' : 'Sync is offline: this device cannot reach the PC server.') : !hasServer() ? 'Optional: enter your Windows app address in Settings to sync with your PC.' : 'Sync is off in demo mode.';
     let h = '<div class="card"><h3>Alerts</h3><p class="muted" style="margin-top:0"><span class="chip ' + (syncOn() && syncOk ? 'ok' : 'warn') + '">' + (syncOn() && syncOk ? 'SYNCED' : 'NOT SYNCED') + '</span> ' + esc(syncLine) + '</p><p class="muted" style="margin-top:0"><b>Setup ready</b>: a key level was broken by a big candle and retested. <b>Order confirmed</b>: every KSS step is met (fractal at the 50 EMA, SL, 3R). Alerts follow the overall bias and fire once per setup.</p>' +
       sw('a-sound', 'Sound', 'Two beeps for setup ready, a rising melody for order confirmed', a.sound) +
       sw('a-vib', 'Vibration', 'Phones only', a.vibrate) +
@@ -563,13 +575,13 @@
     const hook = (baseUrl() || location.origin) + '/api/tv-webhook?key=YOUR_ACCESS_KEY';
     el.innerHTML = '<div class="card"><h3>Data source</h3><div class="radio">' +
       [['direct', 'Phone only (free, no PC needed)'], ['bridge', 'MT5 / Exness (PC server)'], ['twelve', 'Twelve Data (phone only)'], ['demo', 'Demo (simulated)']].map(a => '<label><input type="radio" name="mode" value="' + a[0] + '"' + (m === a[0] ? ' checked' : '') + '>' + a[1] + '</label>').join('') + '</div>' +
-      '<div class="field" id="f-server"><label>PC server address (leave blank if this page came from the PC server)</label><input type="text" id="server" placeholder="http://192.168.1.20:8000" value="' + esc(S.server) + '"></div>' +
+      '<div class="field" id="f-server"><label>Windows app address (optional: only to sync with your PC. Leave blank to run on this phone alone)</label><input type="text" id="server" placeholder="http://192.168.1.20:8000" value="' + esc(S.server) + '"></div>' +
       '<div class="field" id="f-key"><label>Access key (only if you set one in config.json)</label><input type="password" id="key" value="' + esc(S.key) + '"></div>' +
       '<div class="field" id="f-td"><label>Twelve Data API key (free key from twelvedata.com)</label><input type="password" id="tdkey" value="' + esc(S.tdKey) + '"></div>' +
       '<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="apply">Save and reload data</button><button class="btn alt" id="test">Test connection</button></div><p class="muted" id="testout"></p></div>' +
       '<div class="card"><h3>Sync and phone setup</h3><p class="muted" style="margin-top:0">' +
-        (isApp ? 'This installed Android app works on its own with the Phone only source. Choose MT5 / Exness only if you also run the PC server. ' : '') +
-        (syncOn() ? (syncOk ? '<span class="chip ok">SYNCED</span> Your devices share the alert history, watch list and alerts. ' : '<span class="chip warn">NOT SYNCED</span> Cannot reach the PC server. ') : 'Sync is only used with the PC server. ') + '</p>' +
+        (isApp ? 'This Android app works fully on its own. To keep it in step with the Windows app, type the Windows app address above: alerts, watch list and history then sync, and each app still runs without the other. ' : '') +
+        (syncOn() ? (syncOk ? '<span class="chip ok">SYNCED</span> Your devices share the alert history, watch list and alerts. ' : '<span class="chip warn">NOT SYNCED</span> Cannot reach the PC server. ') : 'Not synced: no Windows app address entered (the app still works on its own). ') + '</p>' +
         (serverInfo && serverInfo.lan_url ? '<p class="muted">Address of your PC on this Wi-Fi (type it into your phone app or browser):</p><pre class="code">' + esc(serverInfo.lan_url) + '</pre>' : '') +
         '<p class="muted">Away from home, or for notifications without the Chrome setting: install the free Tailscale app on the PC and the phone, then run <b>tailscale serve --bg 8000</b> on the PC. Use the https address it prints.</p></div>' +
       mt5Card() +
@@ -578,7 +590,7 @@
       '<div class="card"><h3>About</h3><p class="muted">KSS Ultimate Strategy v1.2. Bias: 15M, 30M, 1H, 4H, 1D, 1W (weights 1, 1, 2, 2, 3, 3). Entries: 1M and 5M. EMAs 20/50/100, fractals, SL on the 100 EMA, TP at 3R, break even at +1R. Times are East Africa Time (UTC+3).</p></div>';
     const toggle = () => {
       const v = el.querySelector('input[name=mode]:checked').value;
-      $('#f-server').style.display = $('#f-key').style.display = v === 'bridge' ? '' : 'none'; $('#f-td').style.display = v === 'twelve' ? '' : 'none';
+      $('#f-server').style.display = $('#f-key').style.display = (v === 'bridge' || v === 'direct') ? '' : 'none'; $('#f-td').style.display = v === 'twelve' ? '' : 'none';
     };
     el.querySelectorAll('input[name=mode]').forEach(r => r.onchange = toggle); toggle();
     const apply = () => { S.mode = el.querySelector('input[name=mode]:checked').value; S.server = $('#server').value; S.key = $('#key').value; S.tdKey = $('#tdkey').value; save(); };
@@ -589,6 +601,8 @@
         out.textContent = 'OK: ' + r.candles.length + ' candles from ' + r.source + '. Last candle ' + eat(r.candles[r.candles.length - 1].t, true) + ' EAT.'; }
       catch (e) { out.textContent = 'Failed: ' + (e.message || e) + (S.mode === 'bridge' ? ' (Is the PC server running and on the same Wi-Fi?)' : ''); }
     };
+    const om = $('#openmt5'); if (om) om.onclick = () => openApp('com.metaquotes.metatrader5', 'MetaTrader 5');
+    const oe = $('#openex'); if (oe) oe.onclick = () => openApp('com.exness.android.pa', 'Exness Trade');
     const mc = $('#mt5check'); if (mc) mc.onclick = () => { health = null; renderSettings(); loadHealth(); };
     if (deferredInstall) $('#install').hidden = false;
     $('#install').onclick = async () => { if (deferredInstall) { deferredInstall.prompt(); deferredInstall = null; $('#install').hidden = true; } };
