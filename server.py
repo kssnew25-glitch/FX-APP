@@ -37,8 +37,19 @@ def app_dir():
 
 
 def config_dir():
+    """Folder for config.json and sync.json. Next to the program when that folder is writable,
+    otherwise a per-user folder (for example after a system-wide install on Linux)."""
     if getattr(sys, "frozen", False):
-        return os.path.dirname(sys.executable)
+        here = os.path.dirname(sys.executable)
+        if os.access(here, os.W_OK):
+            return here
+        base = os.environ.get("APPDATA") or os.path.join(os.path.expanduser("~"), ".config")
+        user = os.path.join(base, "kss-ultimate")
+        try:
+            os.makedirs(user, exist_ok=True)
+            return user
+        except Exception:
+            return here
     return os.path.dirname(os.path.abspath(__file__))
 
 
@@ -647,6 +658,16 @@ def main():
     print("=" * 60)
     if CFG["data_source"] in ("auto", "mt5"):
         threading.Thread(target=mt5_connect, daemon=True).start()
+    # Installed program: open the app in the browser by itself (set KSS_OPEN=0 to stop this).
+    if getattr(sys, "frozen", False) and os.environ.get("KSS_OPEN", "1") != "0":
+        def _open():
+            time.sleep(1.5)
+            try:
+                import webbrowser
+                webbrowser.open("http://localhost:%d" % port)
+            except Exception:
+                pass
+        threading.Thread(target=_open, daemon=True).start()
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

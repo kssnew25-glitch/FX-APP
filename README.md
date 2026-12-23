@@ -1,3 +1,18 @@
+## Install on a PC (no Python, no VS Code)
+
+Run the **Build PC programs** workflow on GitHub (Actions tab), then download:
+
+- **Windows 64-bit:** `KSS-Ultimate-Windows-Installer` -> unzip -> double-click `KSS-Ultimate-Setup.exe` -> Next -> Install. It adds a desktop icon and opens the app in your browser. (Windows may show "Windows protected your PC": click More info -> Run anyway. The file is not code-signed.)
+- **Kali / Debian / Ubuntu 64-bit:** `KSS-Ultimate-Linux-deb` -> unzip -> `sudo apt install ./kss-ultimate_1.2.0_amd64.deb` -> run `kss-ultimate` (or open KSS Ultimate from the menu). The app opens at http://localhost:8000.
+
+MT5 live data on the PC needs Windows with the MetaTrader 5 terminal running and logged in to Exness. On Linux the PC program uses free Yahoo prices.
+
+## Phone and PC are separate apps
+
+Each app works alone. The phone app reads free prices by itself (Settings -> "Phone only"). Android does not let one app read another app's chart, so the MT5 phone app cannot be read directly; KSS draws its own charts and has buttons to open MT5 and Exness.
+
+To share the watch list, alerts and MT5 prices between phone and PC when they are **not on the same Wi-Fi**, install the free Tailscale app on both (same login), then type `http://<PC Tailscale address>:8000` in the phone app Settings. Set `access_key` in `config.json` first.
+
 # KSS Ultimate Strategy app (v1.2)
 
 Live forex charts and signals for the KSS Ultimate Strategy:
