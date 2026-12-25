@@ -1,0 +1,126 @@
+name: Build Android APK
+# Builds the KSS Ultimate Android app in the cloud. Run it from the Actions tab (Run workflow), then download the artifact.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: android-app/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Accept Android SDK licences
+        run: yes | sdkmanager --licenses > /dev/null || true
+      - name: Install packages
+        working-directory: android-app
+        run: npm ci
+      - name: Copy the web app into the Android project
+        working-directory: android-app
+        run: npm run sync
+      - name: Build the APK
+        working-directory: android-app/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KSS-Ultimate-APK
+          path: android-app/android/app/build/outputs/apk/debug/app-debug.apk
+
+name: Build PC programs
+# Builds the installers for Windows 64-bit and Kali/Debian/Ubuntu Linux 64-bit.
+# Run it from the Actions tab (Run workflow), then download the artifacts at the bottom of the run.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+    paths-ignore: ['android-app/**', 'README.md']
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build KSS-Ultimate.exe
+        shell: cmd
+        run: |
+          python -m pip install -r requirements.txt
+          python -m PyInstaller --noconfirm --onefile --name KSS-Ultimate --add-data "web;web" --hidden-import MetaTrader5 server.py
+      - name: Build the installer (Setup.exe)
+        shell: cmd
+        run: |
+          choco install innosetup -y --no-progress
+          "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer.iss
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KSS-Ultimate-Windows-Installer
+          path: installer_out/KSS-Ultimate-Setup.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KSS-Ultimate-Windows-Portable-EXE
+          path: dist/KSS-Ultimate.exe
+
+  linux:
+    # ubuntu-22.04 on purpose: older base system, so the program also runs on Kali and other Linux versions.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build the Linux program
+        run: |
+          python -m pip install pyinstaller
+          python -m PyInstaller --noconfirm --onefile --name kss-ultimate --add-data "web:web" server.py
+      - name: Build the .deb package (Kali, Debian, Ubuntu)
+        run: |
+          P=pkg/kss-ultimate_1.2.0_amd64
+          mkdir -p $P/DEBIAN $P/opt/kss-ultimate $P/usr/bin $P/usr/share/applications $P/usr/share/icons/hicolor/512x512/apps
+          cp dist/kss-ultimate $P/opt/kss-ultimate/kss-ultimate
+          cp config.example.json $P/opt/kss-ultimate/
+          cp web/icons/icon-512.png $P/usr/share/icons/hicolor/512x512/apps/kss-ultimate.png
+          ln -s /opt/kss-ultimate/kss-ultimate $P/usr/bin/kss-ultimate
+          cat > $P/usr/share/applications/kss-ultimate.desktop <<'DESK'
+          [Desktop Entry]
+          Type=Application
+          Name=KSS Ultimate
+          Comment=KSS Ultimate Strategy: trend bias, zones and alerts
+          Exec=/opt/kss-ultimate/kss-ultimate
+          Icon=kss-ultimate
+          Terminal=true
+          Categories=Office;Finance;
+          DESK
+          sed -i 's/^          //' $P/usr/share/applications/kss-ultimate.desktop
+          cat > $P/DEBIAN/control <<'CTRL'
+          Package: kss-ultimate
+          Version: 1.2.0
+          Section: utils
+          Priority: optional
+          Architecture: amd64
+          Maintainer: KSS <noreply@example.com>
+          Description: KSS Ultimate Strategy app
+           Trend bias, price action phase, fair value gaps, order blocks and alerts.
+           Open http://localhost:8000 in a browser after starting it.
+          CTRL
+          sed -i 's/^          //' $P/DEBIAN/control
+          chmod 755 $P/opt/kss-ultimate/kss-ultimate
+          dpkg-deb --build --root-owner-group $P dist/kss-ultimate_1.2.0_amd64.deb
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KSS-Ultimate-Linux-deb
+          path: dist/kss-ultimate_1.2.0_amd64.deb
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KSS-Ultimate-Linux-Portable
+          path: dist/kss-ultimate
